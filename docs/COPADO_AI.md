@@ -31,10 +31,10 @@ That writes:
 | File | What |
 |---|---|
 | `.mcp.json` | `copado-ai` HTTP server for your region. Its headers come from a `headersHelper` (`fleet copado headers`), so the key is never in `.mcp.json` |
-| `.fleet/copado-ai.env` | Template for your credentials. Git-ignored, file mode 600 |
+| `.fleet/copado-ai.env` | Your credentials, copied from the committed placeholder file `.fleet/copado-ai.env.example`. Git-ignored, file mode 600 |
 | `.claude/settings.json` | Read-only Copado tools allowed without prompts. `copado_cicd_promote_user_story`, `copado_cicd_deploy_promotion`, `copado_cicd_commit_metadata` **denied**: Claude can't promote or deploy on its own |
 
-Fill in `.fleet/copado-ai.env`:
+Replace the `<placeholders>` in `.fleet/copado-ai.env` (never in the `.example` file):
 
 ```
 COPADO_AI_PAT=<personal access key>

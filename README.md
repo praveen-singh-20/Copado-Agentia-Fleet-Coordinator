@@ -59,7 +59,7 @@ Run these in your Salesforce repo, on a clean working tree:
 
 ```bash
 fleet init . --copado-ai                       # MCP config, skill, rules for Claude Code (add --no-agentia until Agentia works)
-#   then fill in .fleet/copado-ai.env (Copado AI key + org id) and run: fleet doctor
+#   then replace the <placeholders> in .fleet/copado-ai.env (Copado AI key + org id) and run: fleet doctor
 fleet scenario seed .                          # writes the sample baseline into force-app + fleet.overlay.json
 sf project deploy start --source-dir force-app --target-org <each pipeline org>
 git add -A && git commit -m "Fleet sample baseline" && git push   # then merge into every environment branch
@@ -155,6 +155,16 @@ The MCP server has **no approve, live-execute, deploy or conflict-resolve tool**
 ## Agentia plugin
 
 `agentia-plugin/` adds `agentia fleet check`, which simulates the active story with all in-flight stories. See its README. It's written to Copado's documented SDK but hasn't been compiled yet; build it once you have the SDK.
+
+## Security
+
+- **Credentials stay local.** `.fleet/copado-ai.env.example` is the only committed credentials file and holds placeholders only. `fleet init --copado-ai` copies it to `.fleet/copado-ai.env` (git-ignored, file mode 600); put your real Copado AI key and org id there. `.gitignore` ignores `.fleet/*` except the example. `fleet copado headers` prints the full headers only when piped to Claude Code's `headersHelper`; on a terminal it shows `****abcd`. Error messages mask the key and the org id.
+- **Fleet Control needs a token.** `fleet ui` prints `http://127.0.0.1:4600/?token=…`. Open that exact URL: the page keeps the token in memory, removes it from the address bar and sends it as `X-Fleet-Token` on every API call. Set `FLEET_UI_TOKEN` for a fixed token; otherwise each start creates a new random one.
+- **Local only.** The UI listens on 127.0.0.1 only and rejects any `Host` other than `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding). Request bodies are capped at 1 MB.
+- **Checked input.** Story ids, run ids and branch names are allow-listed (and checked with `git check-ref-format`); story, snapshot and run files must stay inside the working folder; git runs without a shell; story titles and commit subjects are stripped of control characters before they reach logs and reports.
+- **Approval is human-only.** No MCP tool or agent can approve, deploy or resolve conflicts. A person runs `fleet approve`, and live delivery goes through `fleet execute <runId> --live`.
+
+See [SECURITY.md](SECURITY.md) for the security scan findings and how each was fixed.
 
 ## Project structure
 

@@ -11,7 +11,8 @@ import { startRun, summarize } from './app.ts';
 import { initRepo } from './init.ts';
 import { createStoryBranches, seedScenario } from './scenario/scenario.ts';
 import { binaryAvailable } from './adapters/exec.ts';
-import { COPADO_AI_REGIONS, CopadoMcpClient, ENV_FILE } from './copado/mcpClient.ts';
+import { COPADO_AI_REGIONS, CopadoMcpClient, ENV_FILE, copadoHeaders, copadoHeadersSummary, loadCopadoAiConfig } from './copado/mcpClient.ts';
+import { redact } from './security.ts';
 import { listStoriesViaCopadoAi } from './adapters/copadoAi.ts';
 import { color, compareRuns, renderCompare, renderConflicts, renderExecution, renderTerminal } from './report/render.ts';
 
@@ -181,9 +182,10 @@ async function main(argv: string[]): Promise<number> {
       const client = new CopadoMcpClient({ cwd: values.cwd ?? process.cwd() });
       if (!client.configured) throw new Error(client.reason!);
       if (arg === 'headers') {
-        // Claude Code's headersHelper for the "copado-ai" MCP server: JSON headers on stdout.
+        // Claude Code's headersHelper for the "copado-ai" MCP server: JSON headers on stdout, piped.
+        // On a terminal, show only a masked summary so the access key never lands in scrollback.
         const c = client.config!;
-        process.stdout.write(JSON.stringify({ 'X-Authorization': c.pat, 'X-Organization-Id': c.orgId, ...(c.workspaceId ? { 'X-Workspace-Id': c.workspaceId } : {}) }));
+        process.stdout.write(process.stdout.isTTY ? copadoHeadersSummary(c) : JSON.stringify(copadoHeaders(c)));
         return 0;
       }
       if (arg === 'tools') {
@@ -309,7 +311,15 @@ main(process.argv.slice(2)).then(
     if (code !== undefined) process.exitCode = code;
   },
   (err: Error) => {
-    console.error(color.red(`Error: ${err.message}`));
+    // Never let a Copado access key or org id reach stderr, even inside an error message.
+    let secrets: (string | undefined)[] = [];
+    try {
+      const c = loadCopadoAiConfig().config;
+      secrets = [c?.pat, c?.orgId, c?.workspaceId];
+    } catch {
+      /* no config */
+    }
+    console.error(color.red(`Error: ${redact(String(err?.message ?? err), secrets)}`));
     process.exitCode = 1;
   },
 );

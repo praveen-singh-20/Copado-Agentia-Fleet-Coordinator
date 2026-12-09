@@ -4,16 +4,19 @@
 //   .claude/settings.json             read-only fleet tools allowed without prompts (merged)
 //   CLAUDE.md, AGENTS.md              the fleet rules, in a marked section (replaced on re-run, rest kept)
 //   .gitignore                        .fleet/
-//   --copado-ai: "copado-ai" MCP server (Copado AI Context Hub) + .fleet/copado-ai.env template;
+//   --copado-ai: "copado-ai" MCP server (Copado AI Context Hub) + .fleet/copado-ai.env, copied from
+//                .fleet/copado-ai.env.example (placeholders only) with file mode 600;
 //                its read-only tools are allowed, promote/deploy/commit are denied (delivery goes through fleet execute)
 
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { COPADO_AI_READ_TOOLS, COPADO_AI_REGIONS, COPADO_AI_WRITE_TOOLS, ENV, ENV_FILE } from './copado/mcpClient.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const READ_ONLY_TOOLS = ['fleet_simulate_branches', 'fleet_simulate_file', 'fleet_report', 'fleet_compare', 'fleet_execution_preview', 'fleet_agents', 'fleet_runs'].map((t) => `mcp__fleet__${t}`);
+/** Committed template with placeholders only; `--copado-ai` copies it when the real file is missing. */
+export const ENV_EXAMPLE = path.join(ROOT, '.fleet', 'copado-ai.env.example');
 const START = '<!-- fleet:start -->';
 const END = '<!-- fleet:end -->';
 
@@ -113,27 +116,19 @@ export function initRepo(repoArg: string, opts: InitOptions = {}): InitResult {
   // .gitignore
   const gi = path.join(repo, '.gitignore');
   const giText = existsSync(gi) ? readFileSync(gi, 'utf8') : '';
-  if (!/^\.fleet\/?$/m.test(giText)) {
+  if (!/^\.fleet\/?\*?$/m.test(giText)) {
     appendFileSync(gi, `${giText && !giText.endsWith('\n') ? '\n' : ''}.fleet/\n`);
     changed.push('.gitignore');
   }
   let copadoAiEnv: string | undefined;
   if (opts.copadoAi && !existsSync(envFile)) {
     mkdirSync(path.dirname(envFile), { recursive: true });
-    writeFileSync(
-      envFile,
-      [
-        '# Copado AI (AI Context Hub) MCP credentials. Git-ignored. Used by the fleet and by Claude Code.',
-        '# Personal access key: AI Context Hub > Profile > Personal Access Keys. Org id: numeric. Workspace id: optional UUID.',
-        `${ENV.pat}=`,
-        `${ENV.org}=`,
-        `# ${ENV.workspace}=`,
-        `${ENV.region}=${opts.copadoRegion ?? 'us'}`,
-        `# ${ENV.url}=https://copadogpt-api.robotic.copado.com/mcp/`,
-        '',
-      ].join('\n'),
-      { mode: 0o600 },
-    );
+    const region = opts.copadoRegion ?? 'us';
+    const template = existsSync(ENV_EXAMPLE)
+      ? readFileSync(ENV_EXAMPLE, 'utf8')
+      : [`${ENV.pat}=<your-copado-ai-personal-access-token>`, `${ENV.org}=<your-salesforce-org-id>`, `${ENV.region}=us`, '# FLEET_UI_TOKEN=<optional-fixed-token-for-fleet-control>', ''].join('\n');
+    writeFileSync(envFile, template.replace(new RegExp(`^${ENV.region}=.*$`, 'm'), `${ENV.region}=${region}`), { mode: 0o600, flag: 'wx' });
+    chmodSync(envFile, 0o600);
     changed.push(ENV_FILE);
     copadoAiEnv = envFile;
   }

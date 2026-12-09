@@ -1,4 +1,5 @@
 node_modules/
-.fleet/
+.fleet/*
+!.fleet/copado-ai.env.example
 sample/
 *.log

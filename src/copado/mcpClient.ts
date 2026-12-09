@@ -14,6 +14,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { get } from '../agentia/client.ts';
+import { mask, redact } from '../security.ts';
 
 export const COPADO_AI_REGIONS: Record<string, string> = {
   us: 'https://copadogpt-api.robotic.copado.com/mcp/',
@@ -64,7 +65,9 @@ export function parseEnvFile(text: string): Record<string, string> {
 export function loadCopadoAiConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): { config?: CopadoAiConfig; reason?: string; source?: string } {
   const file = env.COPADO_AI_ENV_FILE ?? path.join(cwd, ENV_FILE);
   const fromFile = existsSync(file) ? parseEnvFile(readFileSync(file, 'utf8')) : {};
-  const pick = (k: string) => (env[k] && env[k]!.trim()) || fromFile[k] || undefined;
+  // Placeholders copied from .fleet/copado-ai.env.example (<...>) count as not set.
+  const real = (v: string | undefined) => (v && v.trim() && !/^<.*>$/.test(v.trim()) ? v.trim() : undefined);
+  const pick = (k: string) => real(env[k]) ?? real(fromFile[k]);
   const region = (pick(ENV.region) ?? 'us').toLowerCase();
   const url = pick(ENV.url) ?? COPADO_AI_REGIONS[region];
   const pat = pick(ENV.pat);
@@ -103,6 +106,11 @@ export class CopadoMcpClient {
     return !!this.config;
   }
 
+  /** Mask the access key and org id wherever they could appear in a message. */
+  redact(text: string): string {
+    return redact(text, [this.config?.pat, this.config?.orgId, this.config?.workspaceId]);
+  }
+
   private headers(): Record<string, string> {
     const c = this.config!;
     return {
@@ -125,7 +133,7 @@ export class CopadoMcpClient {
     const text = await res.text();
     if (!res.ok) {
       const hint = res.status === 401 || res.status === 403 ? ' Check the personal access key, organization id and region.' : '';
-      throw new CopadoMcpError(`Copado AI MCP HTTP ${res.status}: ${text.slice(0, 300)}${hint}`);
+      throw new CopadoMcpError(this.redact(`Copado AI MCP HTTP ${res.status}: ${text.slice(0, 300)}${hint}`));
     }
     const ctype = res.headers.get('content-type') ?? '';
     const messages: { id?: unknown; result?: unknown; error?: { message?: string; code?: number } }[] = [];
@@ -137,7 +145,7 @@ export class CopadoMcpClient {
     } else if (text.trim()) messages.push(JSON.parse(text));
     const msg = messages.find((m) => m.id === body.id) ?? messages.at(-1);
     if (!msg) throw new CopadoMcpError('Copado AI MCP returned no response');
-    if (msg.error) throw new CopadoMcpError(`Copado AI MCP error ${msg.error.code ?? ''}: ${msg.error.message ?? 'unknown'}`);
+    if (msg.error) throw new CopadoMcpError(this.redact(`Copado AI MCP error ${msg.error.code ?? ''}: ${msg.error.message ?? 'unknown'}`));
     return msg.result;
   }
 
@@ -181,7 +189,7 @@ export class CopadoMcpClient {
     await this.init();
     const r = (await this.request('tools/call', { name, arguments: args })) as { content?: { type: string; text?: string }[]; structuredContent?: unknown; isError?: boolean };
     const text = (r?.content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '').join('\n');
-    if (r?.isError) throw new CopadoMcpError(`${name} failed: ${text.slice(0, 500)}`);
+    if (r?.isError) throw new CopadoMcpError(this.redact(`${name} failed: ${text.slice(0, 500)}`));
     if (r?.structuredContent !== undefined) return r.structuredContent;
     try {
       return JSON.parse(text);
@@ -196,9 +204,25 @@ export class CopadoMcpClient {
       const n = (await this.listTools()).length;
       return { ok: true, version: `${n} tools at ${new URL(this.config.url).host}` };
     } catch (e) {
-      return { ok: false, reason: (e as Error).message };
+      return { ok: false, reason: this.redact((e as Error).message) };
     }
   }
+}
+
+/** The headers Claude Code's headersHelper needs for the "copado-ai" MCP server. */
+export function copadoHeaders(c: CopadoAiConfig): Record<string, string> {
+  return { 'X-Authorization': c.pat, 'X-Organization-Id': c.orgId, ...(c.workspaceId ? { 'X-Workspace-Id': c.workspaceId } : {}) };
+}
+
+/** What `fleet copado headers` prints to a terminal: masked values only. */
+export function copadoHeadersSummary(c: CopadoAiConfig): string {
+  return [
+    `X-Authorization: ${mask(c.pat)}`,
+    `X-Organization-Id: ${mask(c.orgId)}`,
+    ...(c.workspaceId ? [`X-Workspace-Id: ${mask(c.workspaceId)}`] : []),
+    'This command is meant for Claude Code (headersHelper in .mcp.json); it prints the full headers only when its output is piped.',
+    '',
+  ].join('\n');
 }
 
 // ---------- Argument mapping from a tool's inputSchema ----------

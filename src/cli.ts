@@ -282,8 +282,8 @@ async function main(argv: string[]): Promise<number> {
 
     case 'ui': {
       const { startUi } = await import('./ui/server.ts');
-      const { url } = await startUi(fleet, { port: Number(values.port), agentia });
-      console.log(`Fleet UI on ${color.bold(url)}  (local only; Ctrl+C to stop)`);
+      const { openUrl } = await startUi(fleet, { port: Number(values.port), agentia });
+      console.log(`Fleet Control on ${color.bold(openUrl)}\n  local only (127.0.0.1); the token is required for every API call${process.env.FLEET_UI_TOKEN ? ' (FLEET_UI_TOKEN)' : ' and changes on each start'}. Ctrl+C to stop.`);
       await new Promise(() => {});
       return 0;
     }

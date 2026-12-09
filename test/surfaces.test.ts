@@ -27,22 +27,25 @@ test('MCP: initialize, list tools (no approve/deploy tool), call a simulation', 
   assert.equal((unknown!.error as { code: number }).code, -32601);
 });
 
-test('web UI: serves the page, lists runs, guards POSTs, approves', async () => {
+test('web UI: serves the page, needs the token, guards POSTs, approves', async () => {
   const fleet = createFleet({ workDir: tmp(), localOnly: true });
   const run = await startRun(fleet, files);
-  const { server, url } = await startUi(fleet, { port: 0 });
+  const { server, url, token, openUrl } = await startUi(fleet, { port: 0 });
+  const T = { 'X-Fleet-Token': token };
   try {
+    assert.equal(openUrl, `${url}/?token=${encodeURIComponent(token)}`);
     const page = await fetch(url + '/');
     assert.match(await page.text(), /Fleet Control/);
-    const runs = (await (await fetch(url + '/api/runs')).json()) as { runId: string }[];
+    assert.equal((await fetch(url + '/api/runs')).status, 401, 'token required');
+    const runs = (await (await fetch(url + '/api/runs', { headers: T })).json()) as { runId: string }[];
     assert.equal(runs[0].runId, run.runId);
-    const forged = await fetch(`${url}/api/runs/${run.runId}/approve`, { method: 'POST', body: JSON.stringify({ by: 'x' }) });
+    const forged = await fetch(`${url}/api/runs/${run.runId}/approve`, { method: 'POST', headers: T, body: JSON.stringify({ by: 'x' }) });
     assert.equal(forged.status, 403, 'plain cross-site POST rejected');
-    const ok = await fetch(`${url}/api/runs/${run.runId}/approve`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Fleet': '1' }, body: JSON.stringify({ by: 'Praveen' }) });
+    const ok = await fetch(`${url}/api/runs/${run.runId}/approve`, { method: 'POST', headers: { ...T, 'Content-Type': 'application/json', 'X-Fleet': '1' }, body: JSON.stringify({ by: 'Praveen' }) });
     assert.equal(ok.status, 200);
-    const detail = (await (await fetch(`${url}/api/runs/${run.runId}`)).json()) as { approval: { by: string } };
+    const detail = (await (await fetch(`${url}/api/runs/${run.runId}`, { headers: T })).json()) as { approval: { by: string } };
     assert.equal(detail.approval.by, 'Praveen');
-    const audit = (await (await fetch(`${url}/api/audit?run=${run.runId}`)).json()) as { actor: string }[];
+    const audit = (await (await fetch(`${url}/api/audit?run=${run.runId}`, { headers: T })).json()) as { actor: string }[];
     assert.ok(audit.some((e) => e.actor === 'human:Praveen (web ui)'));
   } finally {
     server.close();

@@ -29,7 +29,7 @@
  simulation            agentia.delivery
  risk                  agentia.conflicts
 
-Surfaces: CLI · web UI (127.0.0.1) · MCP server (no approve tool) · Agentia plugin · Agent Skill
+Surfaces: CLI · web UI (127.0.0.1, session token, Host check) · MCP server (no approve tool) · Agentia plugin · Agent Skill
 ```
 
 ## Design decisions

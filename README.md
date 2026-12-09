@@ -88,7 +88,7 @@ npm test                       # 55 tests
 npm run sample:repos           # creates sample/acme-org (+ -revised): main + 5 story branches
 npm run sample:git             # five stories from Git → REVISE
 npm run sample:git-revised     # fixed stories → APPLY
-node src/cli.ts ui             # http://127.0.0.1:4600
+node src/cli.ts ui             # prints http://127.0.0.1:4600/?token=… (open that exact URL)
 ```
 
 Then copy the run ID that `sample:git-revised` prints:

@@ -18,7 +18,7 @@ import { tmp } from './helpers.ts';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const IDS = ['US-0000301', 'US-0000302', 'US-0000303', 'US-0000304', 'US-0000305'];
 const STORIES = IDS.map((name, i) => ({ name, id: `a0U00000000000${i}AAA`, title: `Story ${i + 1}` }));
-const cfg = (url: string) => ({ url, pat: 'pat-123', orgId: '45333' });
+const cfg = (url: string) => ({ url, pat: 'pat-123', orgId: '12345' });
 const git = (dir: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, stdio: 'pipe' }).toString();
 
 function scenarioRepo(variant: 'original' | 'revised') {
@@ -157,9 +157,9 @@ test('fleet init --copado-ai: server with header helper, write tools denied, git
   assert.match(readFileSync(path.join(dir, '.gitignore'), 'utf8'), /^\.fleet\/$/m);
 
   // The header helper Claude Code runs:
-  writeFileSync(envFile, 'COPADO_AI_PAT=pat-123\nCOPADO_AI_ORG_ID=45333\nCOPADO_AI_WORKSPACE_ID=e3345cd7-9ffe-4e8c-b934-14083b4bcd01\n');
+  writeFileSync(envFile, 'COPADO_AI_PAT=pat-123\nCOPADO_AI_ORG_ID=12345\nCOPADO_AI_WORKSPACE_ID=00000000-0000-4000-8000-000000000000\n');
   const out = execFileSync(process.execPath, [path.join(ROOT, 'src', 'cli.ts'), 'copado', 'headers', '--cwd', dir], { env: { ...process.env, COPADO_AI_PAT: '', COPADO_AI_ORG_ID: '' } }).toString();
-  assert.deepEqual(JSON.parse(out), { 'X-Authorization': 'pat-123', 'X-Organization-Id': '45333', 'X-Workspace-Id': 'e3345cd7-9ffe-4e8c-b934-14083b4bcd01' });
+  assert.deepEqual(JSON.parse(out), { 'X-Authorization': 'pat-123', 'X-Organization-Id': '12345', 'X-Workspace-Id': '00000000-0000-4000-8000-000000000000' });
   // Re-running init keeps the filled-in credentials.
   initRepo(dir, { agentia: false, copadoAi: true });
   assert.match(readFileSync(envFile, 'utf8'), /pat-123/);

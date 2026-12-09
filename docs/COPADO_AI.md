@@ -14,7 +14,7 @@ So **when the Agentia CLI isn't available**, Copado AI gives you real Copado rea
 You need, from the AI Context Hub:
 
 - **Personal access key**: Profile → Personal Access Keys.
-- **Organization id**: a number, e.g. `45333`.
+- **Organization id**: a number, e.g. `12345` (placeholder).
 - **Workspace id** (optional): a UUID. Without it, Copado uses your default workspace. Set it to pick the workspace whose CI/CD and Salesforce integrations are connected.
 - **Region**: US, EU, AU or SG.
 

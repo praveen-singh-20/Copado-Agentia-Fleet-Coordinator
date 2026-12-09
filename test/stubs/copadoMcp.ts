@@ -41,7 +41,7 @@ export async function startCopadoStub(opts: StubOptions): Promise<{ url: string;
     let body = '';
     req.on('data', (c) => (body += c));
     req.on('end', () => {
-      if (req.headers['x-authorization'] !== 'pat-123' || req.headers['x-organization-id'] !== '45333') {
+      if (req.headers['x-authorization'] !== 'pat-123' || req.headers['x-organization-id'] !== '12345') {
         res.writeHead(401, { 'content-type': 'application/json' });
         res.end('{"error":"unauthorized"}');
         return;

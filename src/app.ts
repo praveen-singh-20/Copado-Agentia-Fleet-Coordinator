@@ -10,6 +10,7 @@ import { loadFromGit } from './sources/gitSource.ts';
 import { AgentiaClient } from './agentia/client.ts';
 import { CopadoMcpClient } from './copado/mcpClient.ts';
 import { renderMarkdown } from './report/render.ts';
+import { logSafe, safeResolve } from './security.ts';
 
 export interface StartRunParams {
   /** Path to a stories JSON file (with --snapshot). */
@@ -30,6 +31,8 @@ export interface StartRunParams {
   };
   ai?: boolean;
   secondOpinion?: boolean;
+  /** Folder that --snapshot and story files must stay inside (default: the current folder). */
+  root?: string;
 }
 
 export function readJson<T>(file: string): T {
@@ -62,9 +65,13 @@ export async function startRun(fleet: FleetCoordinator, p: StartRunParams, agent
   } else {
     if (!p.stories) throw new Error('Give a stories file (with --snapshot) or --git <repo> --base <ref>');
     if (!p.snapshot) throw new Error('--snapshot <file or force-app folder> is required with a stories file');
-    const batch = readJson<TaskBatch>(p.stories);
-    if (!Array.isArray(batch.tasks)) throw new Error(`${p.stories} must contain a "tasks" array`);
-    run = await fleet.run({ name: batch.name ?? path.basename(p.stories), tasks: batch.tasks }, loadSnapshot(p.snapshot), { ai: p.ai, secondOpinion: p.secondOpinion, source: { kind: 'file' } });
+    const root = p.root ?? process.cwd();
+    const storiesFile = safeResolve(root, String(p.stories));
+    const snapshotPath = safeResolve(root, String(p.snapshot));
+    const batch = readJson<TaskBatch>(storiesFile);
+    if (!Array.isArray(batch.tasks)) throw new Error(`${logSafe(p.stories)} must contain a "tasks" array`);
+    const tasks = batch.tasks.map((t) => ({ ...t, ...(t.title !== undefined ? { title: logSafe(t.title, 300) } : {}) }));
+    run = await fleet.run({ name: logSafe(batch.name ?? path.basename(storiesFile), 300), tasks }, loadSnapshot(snapshotPath), { ai: p.ai, secondOpinion: p.secondOpinion, source: { kind: 'file' } });
   }
   writeFileSync(path.join(fleet.runDir(run.runId), 'report.md'), renderMarkdown(run));
   return run;

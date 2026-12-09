@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { logSafe, logSafeDeep } from '../security.ts';
 
 export interface AuditEntry {
   seq: number;
@@ -40,10 +41,11 @@ export class AuditLog {
     const base = {
       seq: this.last.seq + 1,
       at: this.clock().toISOString(),
-      runId,
-      actor,
-      event,
-      ...(data ? { data } : {}),
+      runId: logSafe(runId, 120),
+      actor: logSafe(actor, 200),
+      event: logSafe(event, 120),
+      // No CR/LF or control characters from story titles, commit subjects or approver names.
+      ...(data ? { data: logSafeDeep(data) } : {}),
       prevHash: this.last.hash,
     };
     const entry: AuditEntry = { ...base, hash: hashEntry(base) };

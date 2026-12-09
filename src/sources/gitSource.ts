@@ -11,6 +11,7 @@ import { firstRef, git, importAtRef, mergeBase } from '../importer/git.ts';
 import { pool } from '../coordinator/pool.ts';
 import type { CopadoMcpClient } from '../copado/mcpClient.ts';
 import { listStoriesViaCopadoAi } from '../adapters/copadoAi.ts';
+import { checkRefFormat, logSafe, validRef, validStoryId } from '../security.ts';
 
 export interface GitSourceOptions {
   repo: string;
@@ -45,6 +46,8 @@ export interface GitSourceResult {
 export async function loadFromGit(opts: GitSourceOptions): Promise<GitSourceResult> {
   const notes: SourceNote[] = [];
   const pattern = opts.branchPattern ?? 'feature/{story}';
+  if (!pattern.includes('{story}')) throw new Error('--branch-pattern must contain {story}');
+  await validRef(opts.base);
   const base = await firstRef(opts.repo, [opts.base]);
   if (!base) throw new Error(`Base ref "${opts.base}" not found in ${opts.repo}`);
 
@@ -58,7 +61,7 @@ export async function loadFromGit(opts: GitSourceOptions): Promise<GitSourceResu
     await pool(names, 4, async (s) => {
       try {
         const t = findField(await client.workGet(s), ['title', 'userStoryTitle', 'copado__User_Story_Title__c', 'subject']);
-        if (t) titles.set(s, t);
+        if (t) titles.set(s, logSafe(t, 300));
       } catch {
         /* title is optional */
       }
@@ -68,10 +71,11 @@ export async function loadFromGit(opts: GitSourceOptions): Promise<GitSourceResu
     if (!opts.copadoAi) throw new Error('--from-copado-ai needs a Copado AI MCP client');
     const listed = await listStoriesViaCopadoAi(opts.copadoAi);
     notes.push({ story: '*', level: 'info', message: `Copado AI returned ${listed.length} user stor${listed.length === 1 ? 'y' : 'ies'} (copado_cicd_list_user_stories); stories without a local branch are skipped` });
-    for (const s of listed) if (s.title && !titles.has(s.name)) titles.set(s.name, s.title);
+    for (const s of listed) if (s.title && !titles.has(s.name)) titles.set(s.name, logSafe(s.title, 300));
     names = [...new Set([...names, ...listed.map((s) => s.name)])];
   }
   if (!names.length) throw new Error('No stories: pass --stories US-1,US-2, --from-copado or --from-copado-ai');
+  names = names.map((n) => validStoryId(String(n).trim()));
 
   const baseImport = await importAtRef(opts.repo, base.sha, opts.base);
   for (const w of baseImport.warnings) notes.push({ story: '*', level: 'warning', message: w });
@@ -79,7 +83,7 @@ export async function loadFromGit(opts: GitSourceOptions): Promise<GitSourceResu
 
   const tasks: TaskInput[] = [];
   for (const story of names) {
-    const branchName = pattern.replace('{story}', story);
+    const branchName = await checkRefFormat(pattern.replace('{story}', story));
     const branch = await firstRef(opts.repo, [`origin/${branchName}`, branchName]);
     if (!branch) {
       notes.push({ story, level: 'warning', message: `no branch ${branchName} (story not started locally?) — skipped` });
@@ -99,7 +103,7 @@ export async function loadFromGit(opts: GitSourceOptions): Promise<GitSourceResu
     let title = titles.get(story);
     if (!title) {
       const subject = await git(opts.repo, ['log', '-1', '--format=%s', branch.sha]).catch(() => '');
-      const t = subject.replace(new RegExp(`^${story.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[:\\-–]\\s*`), '').trim();
+      const t = logSafe(subject, 300).replace(new RegExp(`^${story.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[:\\-–]\\s*`), '').trim();
       if (t && !/^(merge|wip)\b/i.test(t)) title = t;
     }
     tasks.push({
@@ -112,7 +116,7 @@ export async function loadFromGit(opts: GitSourceOptions): Promise<GitSourceResu
   }
 
   return {
-    batch: { name: `${path.basename(path.resolve(opts.repo))}: ${tasks.map((t) => t.id).join(', ') || 'no stories'} vs ${opts.base}`, tasks },
+    batch: { name: logSafe(`${path.basename(path.resolve(opts.repo))}: ${tasks.map((t) => t.id).join(', ') || 'no stories'} vs ${opts.base}`, 1000), tasks },
     snapshot: baseImport.snapshot,
     notes,
     baseSha: base.sha,

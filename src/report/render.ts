@@ -3,6 +3,12 @@
 import type { ExecutionRecord, RunRecord } from '../coordinator/coordinator.ts';
 import type { ConflictDecision } from '../adapters/externalAgents.ts';
 import type { Finding, Severity, Tier } from '../core/types.ts';
+import { escapeHtml, logSafe } from '../security.ts';
+
+/** User-supplied text (story titles, commit subjects, Copado fields) on one clean line. */
+const L = (s: unknown, max = 500) => logSafe(s, max);
+/** Same, escaped for Markdown that may be rendered as HTML. */
+const H = (s: unknown, max = 2000) => escapeHtml(logSafe(s, max));
 
 const useColor = (process.stdout.isTTY || !!process.env.FORCE_COLOR) && !process.env.NO_COLOR;
 const c = (code: number) => (s: string) => (useColor ? `\x1b[${code}m${s}\x1b[0m` : s);
@@ -17,13 +23,13 @@ export function renderTerminal(run: RunRecord): string {
   const out: string[] = [];
   const h = (s: string) => out.push('', color.bold(color.cyan(`━━ ${s} `.padEnd(72, '━'))));
 
-  out.push(color.bold(`Fleet run ${run.runId}`) + color.dim(`  ${run.batch}`));
-  out.push(color.dim(`Snapshot: ${run.snapshot.name} (${run.snapshot.origin})`));
-  for (const n of run.notes ?? []) out.push(`  ${n.level === 'warning' ? color.yellow('!') : color.dim('i')} ${n.story === '*' ? '' : `${n.story}: `}${n.message}`);
+  out.push(color.bold(`Fleet run ${L(run.runId)}`) + color.dim(`  ${L(run.batch, 1000)}`));
+  out.push(color.dim(`Snapshot: ${L(run.snapshot.name)} (${L(run.snapshot.origin)})`));
+  for (const n of run.notes ?? []) out.push(`  ${n.level === 'warning' ? color.yellow('!') : color.dim('i')} ${n.story === '*' ? '' : `${L(n.story)}: `}${L(n.message, 1000)}`);
 
   if (run.intakeIssues.length) {
     h('NEEDS HUMAN INPUT');
-    for (const i of run.intakeIssues) out.push(`  ${color.red('✗')} ${i.task}: ${i.issues.join('; ')}`);
+    for (const i of run.intakeIssues) out.push(`  ${color.red('✗')} ${L(i.task)}: ${L(i.issues.join('; '), 1000)}`);
     return out.join('\n');
   }
 
@@ -74,10 +80,10 @@ export function renderTerminal(run: RunRecord): string {
 
   h('5. FINDINGS');
   for (const f of [...sim.findings].sort(bySeverity)) {
-    out.push(`  ${sevColor[f.severity](`[${f.severity.toUpperCase()}]`)} ${color.bold(f.id)} ${f.title}`);
-    out.push(color.dim(`      why: ${f.explanation}`));
+    out.push(`  ${sevColor[f.severity](`[${f.severity.toUpperCase()}]`)} ${color.bold(f.id)} ${L(f.title)}`);
+    out.push(color.dim(`      why: ${L(f.explanation, 2000)}`));
     if (f.stories.length) out.push(color.dim(`      stories: ${f.stories.join(', ')}   evidence: ${f.evidence.join(', ')}`));
-    if (f.mitigation) out.push(`      ${color.green('fix:')} ${f.mitigation}`);
+    if (f.mitigation) out.push(`      ${color.green('fix:')} ${L(f.mitigation, 2000)}`);
   }
   if (sim.reevaluate.length) {
     out.push('', color.bold('  Re-evaluate:'));
@@ -107,7 +113,7 @@ export function renderTerminal(run: RunRecord): string {
         out.push(color.bold(`  Wave ${wave}`));
       }
       out.push(`   ${p.story}${p.copadoStory && p.copadoStory !== p.story ? color.dim(` (${p.copadoStory})`) : ''}`);
-      for (const n of p.notes) out.push(color.dim(`     · ${n}`));
+      for (const n of p.notes) out.push(color.dim(`     · ${L(n, 1000)}`));
       for (const cmd of p.commands) out.push(color.cyan(`     $ ${cmd}`));
     }
   }
@@ -182,10 +188,10 @@ export function renderCompare(cmp: ReturnType<typeof compareRuns>): string {
 }
 
 export function renderMarkdown(run: RunRecord): string {
-  const md: string[] = [`# Fleet run ${run.runId}`, '', `- **Batch:** ${run.batch}`, `- **Snapshot:** ${run.snapshot.name} — ${run.snapshot.origin}`, `- **Status:** ${run.status}`];
-  for (const n of run.notes ?? []) md.push(`- _${n.level}:_ ${n.story === '*' ? '' : `${n.story}: `}${n.message}`);
+  const md: string[] = [`# Fleet run ${H(run.runId)}`, '', `- **Batch:** ${H(run.batch)}`, `- **Snapshot:** ${H(run.snapshot.name)} — ${H(run.snapshot.origin)}`, `- **Status:** ${run.status}`];
+  for (const n of run.notes ?? []) md.push(`- _${n.level}:_ ${n.story === '*' ? '' : `${H(n.story)}: `}${H(n.message)}`);
   if (run.intakeIssues.length) {
-    md.push('', '## Needs human input', ...run.intakeIssues.map((i) => `- **${i.task}:** ${i.issues.join('; ')}`));
+    md.push('', '## Needs human input', ...run.intakeIssues.map((i) => `- **${H(i.task)}:** ${H(i.issues.join('; '))}`));
     return md.join('\n');
   }
   const r = run.risk!;
@@ -206,8 +212,8 @@ export function renderMarkdown(run: RunRecord): string {
   for (const e of [...sim.blastRadius.direct, ...sim.blastRadius.indirect]) md.push(`- ${e.depth === 1 ? 'Direct' : 'Indirect'}: **${e.component}** — ${e.via.map((v) => `${v.from} ${v.kind} ${v.to} [${v.source}]`).join(' ⇒ ')}`);
   md.push('', '## Findings', '');
   for (const f of [...sim.findings].sort(bySeverity)) {
-    md.push(`### ${f.id} [${f.severity}] ${f.title}`, '', f.explanation, '', `- Category: ${f.category}`, `- Stories: ${f.stories.join(', ') || '—'}`, `- Evidence: ${f.evidence.join(', ')}`);
-    if (f.mitigation) md.push(`- Fix: ${f.mitigation}`);
+    md.push(`### ${f.id} [${f.severity}] ${H(f.title)}`, '', H(f.explanation, 4000), '', `- Category: ${f.category}`, `- Stories: ${f.stories.join(', ') || '—'}`, `- Evidence: ${f.evidence.join(', ')}`);
+    if (f.mitigation) md.push(`- Fix: ${H(f.mitigation, 4000)}`);
     md.push('');
   }
   md.push('## Risk', '', '| Dimension | Level | Reasons |', '|---|---|---|');
@@ -216,7 +222,7 @@ export function renderMarkdown(run: RunRecord): string {
   if (run.promotionPlan?.length) {
     md.push('', '## Promotion & back-promotion plan', '');
     for (const p of run.promotionPlan) {
-      md.push(`**Wave ${p.wave} · ${p.story}**`, ...p.notes.map((n) => `- ${n}`), '```', ...p.commands, '```', '');
+      md.push(`**Wave ${p.wave} · ${H(p.story)}**`, ...p.notes.map((n) => `- ${H(n)}`), '```', ...p.commands, '```', '');
     }
   }
   md.push('', '## Missing information', ...r.missingInformation.map((m) => `- ${m}`), '', '## Limitations', ...r.limitations.map((l) => `- ${l}`));

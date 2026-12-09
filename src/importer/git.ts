@@ -14,7 +14,7 @@ export async function git(repo: string, args: string[]): Promise<string> {
 }
 
 export async function revParse(repo: string, ref: string): Promise<string | undefined> {
-  const r = await run('git', ['-C', repo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+  const r = await run('git', ['-C', repo, 'rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`]);
   return r.code === 0 ? r.stdout.trim() : undefined;
 }
 
@@ -28,7 +28,7 @@ export async function firstRef(repo: string, candidates: string[]): Promise<{ re
 }
 
 export async function mergeBase(repo: string, a: string, b: string): Promise<string> {
-  return git(repo, ['merge-base', a, b]);
+  return git(repo, ['merge-base', '--end-of-options', a, b]);
 }
 
 const cache = new Map<string, ImportResult>();

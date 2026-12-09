@@ -12,7 +12,7 @@ import { initRepo } from './init.ts';
 import { createStoryBranches, seedScenario } from './scenario/scenario.ts';
 import { binaryAvailable } from './adapters/exec.ts';
 import { COPADO_AI_REGIONS, CopadoMcpClient, ENV_FILE, copadoHeaders, copadoHeadersSummary, loadCopadoAiConfig } from './copado/mcpClient.ts';
-import { redact } from './security.ts';
+import { logSafe, redact, safeResolve, safeWorkDir, validRecordId, validRunId } from './security.ts';
 import { listStoriesViaCopadoAi } from './adapters/copadoAi.ts';
 import { color, compareRuns, renderCompare, renderConflicts, renderExecution, renderTerminal } from './report/render.ts';
 
@@ -103,7 +103,9 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
-  const workDir = values['work-dir']!;
+  const cwd = process.cwd();
+  // Runs, approvals and the audit log stay inside the current folder (or a repo's .fleet folder).
+  const workDir = safeWorkDir(cwd, values['work-dir']!);
   const agentia = new AgentiaClient();
   const fleet = createFleet({ workDir, offline: values.offline, deny: values.deny?.split(',').map((s) => s.trim()).filter(Boolean), localOnly: values['local-only'], agentia });
   const print = (obj: unknown, text: string) => console.log(values.json ? JSON.stringify(obj, null, 2) : text);
@@ -195,7 +197,7 @@ async function main(argv: string[]): Promise<number> {
       }
       if (arg === 'stories') {
         const s = await listStoriesViaCopadoAi(client);
-        print(s, s.map((x) => `${x.name.padEnd(12)} ${x.title ?? ''}`).join('\n') || 'No user stories returned.');
+        print(s, s.map((x) => `${logSafe(x.name, 40).padEnd(12)} ${logSafe(x.title ?? '', 200)}`).join('\n') || 'No user stories returned.');
         return 0;
       }
       throw new Error('Usage: fleet copado tools | fleet copado stories');
@@ -203,8 +205,8 @@ async function main(argv: string[]): Promise<number> {
 
     case 'import': {
       if (!arg) throw new Error('Usage: fleet import <project folder> [--out snapshot.json]');
-      const r = importSfdx(arg);
-      if (values.out) writeFileSync(values.out, JSON.stringify(r.snapshot, null, 2));
+      const r = importSfdx(safeResolve(cwd, arg));
+      if (values.out) writeFileSync(safeResolve(cwd, values.out), JSON.stringify(r.snapshot, null, 2));
       const bySource = r.snapshot.dependencies.reduce<Record<string, number>>((m, d) => ((m[d.source] = (m[d.source] ?? 0) + 1), m), {});
       print(r, [`Imported ${r.snapshot.components.length} components, ${r.snapshot.dependencies.length} dependencies (${Object.entries(bySource).map(([k, v]) => `${k}: ${v}`).join(', ')})`, ...r.warnings.map((w) => color.yellow(`  ! ${w}`)), r.skipped.length ? color.dim(`  ${r.skipped.length} file(s) skipped (types not modeled yet)`) : '', values.out ? `Saved ${values.out}` : color.dim('  (use --out <file> to save)')].filter(Boolean).join('\n'));
       return 0;
@@ -231,7 +233,7 @@ async function main(argv: string[]): Promise<number> {
 
     case 'runs': {
       const dir = path.join(workDir, 'runs');
-      const ids = existsSync(dir) ? readdirSync(dir).sort() : [];
+      const ids = existsSync(dir) ? readdirSync(dir).filter((id) => /^run-[\w-]+$/.test(id) && existsSync(path.join(dir, id, 'run.json'))).sort() : [];
       const rows = ids.map((id) => {
         const r = fleet.loadRun(id);
         return { runId: id, batch: r.batch, status: r.status, decision: r.risk?.decision ?? '—', approved: !!fleet.loadApproval(id) };
@@ -263,6 +265,7 @@ async function main(argv: string[]): Promise<number> {
 
     case 'conflicts': {
       if (!arg || !values.promotion) throw new Error('Usage: fleet conflicts <runId> --promotion <promotion-id> [--apply]');
+      validRecordId(values.promotion);
       const r = await fleet.conflicts(arg, values.promotion, { apply: values.apply });
       print(r, renderConflicts(values.promotion, r.decisions, r.resumeHint, values.apply));
       return 0;
@@ -275,8 +278,9 @@ async function main(argv: string[]): Promise<number> {
         print(v, v.ok ? `${color.green('✓ Audit chain intact')} (${v.entries} entries)` : `${color.red('✗ Audit chain broken')} at entry ${v.brokenAt}: ${v.reason}`);
         return v.ok ? 0 : 1;
       }
+      if (values.run) validRunId(values.run);
       const entries = AuditLog.read(file).filter((e) => !values.run || e.runId === values.run);
-      print(entries, entries.map((e) => `${color.dim(e.at)} ${e.runId} ${e.actor.padEnd(16)} ${color.bold(e.event)} ${color.dim(JSON.stringify(e.data ?? {}).slice(0, 140))}`).join('\n') || 'Audit log is empty.');
+      print(entries, entries.map((e) => `${color.dim(e.at)} ${logSafe(e.runId, 80)} ${logSafe(e.actor, 80).padEnd(16)} ${color.bold(logSafe(e.event, 80))} ${color.dim(logSafe(JSON.stringify(e.data ?? {}), 140))}`).join('\n') || 'Audit log is empty.');
       return 0;
     }
 

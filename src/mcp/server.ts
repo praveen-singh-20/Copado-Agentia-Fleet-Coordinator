@@ -11,6 +11,7 @@ import type { FleetCoordinator } from '../coordinator/coordinator.ts';
 import type { AgentiaClient } from '../agentia/client.ts';
 import { startRun, summarize } from '../app.ts';
 import { compareRuns, renderCompare, renderMarkdown } from '../report/render.ts';
+import { logSafe, validRef, validRunId, validStoryId } from '../security.ts';
 
 interface Tool {
   name: string;
@@ -22,7 +23,20 @@ interface Tool {
 
 const str = (v: unknown, name: string): string => {
   if (typeof v !== 'string' || !v.trim()) throw new Error(`"${name}" is required`);
+  if (v.length > 4096 || v.includes('\0')) throw new Error(`"${name}" is not valid`);
   return v;
+};
+const runId = (v: unknown, name: string) => validRunId(str(v, name));
+/** Any existing Git repository the user names (files under it are checked separately). */
+const repoPath = (v: unknown): string => {
+  const p = path.resolve(str(v, 'repo'));
+  if (!existsSync(path.join(p, '.git'))) throw new Error(`"repo" must be a Git repository root: ${path.basename(p)}`);
+  return p;
+};
+const storyList = (v: unknown): string[] | undefined => {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || v.length > 200) throw new Error('"stories" must be an array of story names');
+  return v.map((s) => validStoryId(String(s).trim()));
 };
 
 export function fleetTools(fleet: FleetCoordinator, agentia?: AgentiaClient): Tool[] {
@@ -48,7 +62,7 @@ export function fleetTools(fleet: FleetCoordinator, agentia?: AgentiaClient): To
       run: async (a) => {
         const run = await startRun(
           fleet,
-          { git: { repo: str(a.repo, 'repo'), base: str(a.base, 'base'), stories: Array.isArray(a.stories) ? a.stories.map(String) : undefined, fromCopado: !!a.fromCopado, fromCopadoAi: !!a.fromCopadoAi, copadoImpact: !!a.copadoImpact }, ai: !!a.ai },
+          { git: { repo: repoPath(a.repo), base: await validRef(str(a.base, 'base')), stories: storyList(a.stories), fromCopado: !!a.fromCopado, fromCopadoAi: !!a.fromCopadoAi, copadoImpact: !!a.copadoImpact }, ai: !!a.ai },
           agentia,
         );
         return summarize(run);
@@ -66,14 +80,14 @@ export function fleetTools(fleet: FleetCoordinator, agentia?: AgentiaClient): To
       description: 'Full Markdown report for a run: plan, before/after, blast radius, findings with fixes, risk, promotion plan.',
       inputSchema: { type: 'object', properties: { runId: { type: 'string' } }, required: ['runId'] },
       annotations: { title: 'Run report', readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-      run: async (a) => renderMarkdown(fleet.loadRun(str(a.runId, 'runId'))),
+      run: async (a) => renderMarkdown(fleet.loadRun(runId(a.runId, 'runId'))),
     },
     {
       name: 'fleet_compare',
       description: 'Compare two runs: which findings were resolved, introduced, or are still open. Use after revising stories.',
       inputSchema: { type: 'object', properties: { before: { type: 'string' }, after: { type: 'string' } }, required: ['before', 'after'] },
       annotations: { title: 'Compare runs', readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-      run: async (a) => renderCompare(compareRuns(fleet.loadRun(str(a.before, 'before')), fleet.loadRun(str(a.after, 'after')))).replace(/\x1b\[[0-9;]*m/g, ''),
+      run: async (a) => renderCompare(compareRuns(fleet.loadRun(runId(a.before, 'before')), fleet.loadRun(runId(a.after, 'after')))).replace(/\x1b\[[0-9;]*m/g, ''),
     },
     {
       name: 'fleet_execution_preview',
@@ -82,7 +96,7 @@ export function fleetTools(fleet: FleetCoordinator, agentia?: AgentiaClient): To
       inputSchema: { type: 'object', properties: { runId: { type: 'string' }, deploy: { type: 'boolean', description: 'List deploy-to-next-environment commands instead of validation' } }, required: ['runId'] },
       annotations: { title: 'Execution preview', readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       run: async (a) => {
-        const exec = await fleet.execute(str(a.runId, 'runId'), { live: false, deploy: !!a.deploy });
+        const exec = await fleet.execute(runId(a.runId, 'runId'), { live: false, deploy: !!a.deploy });
         return exec.results
           .map((r) => {
             const d = r.detail as { wouldRun?: string[] } | undefined;
@@ -99,8 +113,8 @@ export function fleetTools(fleet: FleetCoordinator, agentia?: AgentiaClient): To
       annotations: { title: 'Recent runs', readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       run: async (a) => {
         const dir = path.join(fleet.opts.workDir, 'runs');
-        const ids = existsSync(dir) ? readdirSync(dir).filter((id) => existsSync(path.join(dir, id, 'run.json'))).sort().reverse() : [];
-        const rows = ids.slice(0, typeof a.limit === 'number' ? a.limit : 10).map((id) => {
+        const ids = existsSync(dir) ? readdirSync(dir).filter((id) => /^run-[\w-]+$/.test(id) && existsSync(path.join(dir, id, 'run.json'))).sort().reverse() : [];
+        const rows = ids.slice(0, typeof a.limit === 'number' && Number.isInteger(a.limit) ? Math.min(Math.max(a.limit, 1), 200) : 10).map((id) => {
           const r = fleet.loadRun(id);
           return `${id}  ${r.risk?.decision ?? r.status}  ${fleet.loadApproval(id) ? 'approved' : 'not approved'}  ${r.batch}`;
         });
@@ -137,7 +151,7 @@ export async function handleMessage(tools: Tool[], msg: { id?: number | string; 
     case 'tools/call': {
       const name = msg.params?.name as string;
       const tool = tools.find((t) => t.name === name);
-      if (!tool) return error(-32602, `Unknown tool ${name}`);
+      if (!tool) return error(-32602, `Unknown tool ${logSafe(name, 80)}`);
       try {
         const text = await tool.run((msg.params?.arguments as Record<string, unknown>) ?? {});
         return reply({ content: [{ type: 'text', text }] });
@@ -146,7 +160,7 @@ export async function handleMessage(tools: Tool[], msg: { id?: number | string; 
       }
     }
     default:
-      return error(-32601, `Method not found: ${msg.method}`);
+      return error(-32601, `Method not found: ${logSafe(msg.method, 80)}`);
   }
 }
 

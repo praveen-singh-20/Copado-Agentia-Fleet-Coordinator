@@ -32,6 +32,7 @@ import type { EnrichOutput, RcaOutput, ReviewConcern, ReviewInput, TestSuggestio
 import { describeOp } from '../importer/diff.ts';
 import { assessRisk } from '../risk/riskEngine.ts';
 import type { SourceNote } from '../sources/gitSource.ts';
+import { logSafe, safeResolve, validRecordId, validRunId } from '../security.ts';
 import { pool } from './pool.ts';
 
 export { pool };
@@ -159,7 +160,8 @@ export class FleetCoordinator {
   }
 
   runDir(runId: string) {
-    return path.join(this.opts.workDir, 'runs', runId);
+    // Run ids reach the file system: allow-list them and keep the folder under <workDir>/runs.
+    return safeResolve(path.join(this.opts.workDir, 'runs'), validRunId(runId));
   }
 
   private ctx(runId: string, extra: Partial<ExecutionContext> = {}): ExecutionContext {
@@ -373,7 +375,8 @@ export class FleetCoordinator {
 
   /** A human approves an exact plan. Changing the plan afterwards voids the approval. */
   approve(runId: string, by: string, opts: { note?: string; acceptRisk?: boolean; allowDeploy?: boolean; channel?: string } = {}): ApprovalRecord {
-    if (!by?.trim()) throw new Error('Approval needs a named approver (--by "Your Name")');
+    by = logSafe(by ?? '', 120);
+    if (!by.trim()) throw new Error('Approval needs a named approver (--by "Your Name")');
     const run = this.loadRun(runId);
     if (!run.risk || !run.planHash) throw new Error(`Run ${runId} has no completed plan to approve`);
     if (run.risk.decision === 'REJECT') throw new Error(`Run ${runId} was REJECTED (${run.risk.decisionReason}). Revise the stories and run again.`);
@@ -384,7 +387,7 @@ export class FleetCoordinator {
       planHash: run.planHash,
       by: by.trim(),
       at: this.opts.clock().toISOString(),
-      ...(opts.note ? { note: opts.note } : {}),
+      ...(opts.note ? { note: logSafe(opts.note, 1000) } : {}),
       acceptedRisk: run.risk.decision === 'REVISE',
       allowDeploy: !!opts.allowDeploy,
     };
@@ -471,6 +474,7 @@ export class FleetCoordinator {
 
   /** Read a stopped promotion's conflicts and auto-resolve only those the forecast proved safe. */
   async conflicts(runId: string, promotion: string, opts: { apply?: boolean } = {}): Promise<{ decisions: ConflictDecision[]; resumeHint: string }> {
+    validRecordId(promotion);
     const run = this.loadRun(runId);
     const approval = opts.apply ? this.checkApproval(run) : this.loadApproval(runId);
     const mergeable = [...new Set((run.schedule?.mergeable ?? []).map((m) => m.component))];

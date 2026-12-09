@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import path from 'node:path';
 import { git, revParse } from '../importer/git.ts';
 import { BASELINE, stories, type Files } from './files.ts';
+import { checkRefFormat, validRef, validStoryId } from '../security.ts';
 
 function write(repo: string, files: Files): { written: string[]; removed: string[] } {
   const written: string[] = [];
@@ -56,6 +57,7 @@ export async function createStoryBranches(repo: string, opts: { base: string; id
   checkSfdx(repo);
   const specs = stories(opts.variant);
   if (opts.ids.length !== specs.length) throw new Error(`Give exactly ${specs.length} story IDs, in this order: ${specs.map((s) => s.title).join(' | ')}`);
+  await validRef(opts.base);
   if (!(await revParse(repo, opts.base))) throw new Error(`Base branch "${opts.base}" not found. Run git fetch, or pass the right --base.`);
   const status = await git(repo, ['status', '--porcelain', '--untracked-files=no']);
   if (status) throw new Error('Your working tree has uncommitted changes. Commit or stash them first.');
@@ -64,8 +66,8 @@ export async function createStoryBranches(repo: string, opts: { base: string; id
   const out: StoryBranchResult[] = [];
   try {
     for (let i = 0; i < specs.length; i++) {
-      const id = opts.ids[i].trim();
-      const branch = pattern.replace('{story}', id);
+      const id = validStoryId(opts.ids[i].trim());
+      const branch = await checkRefFormat(pattern.replace('{story}', id));
       if ((await revParse(repo, branch)) && !opts.force) throw new Error(`Branch ${branch} already exists. Delete it or pass --force.`);
       await git(repo, ['checkout', '-q', '-B', branch, opts.base]);
       const { written, removed } = write(repo, specs[i].files);

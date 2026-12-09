@@ -1,4 +1,5 @@
 node_modules/
+dist/
 .fleet/*
 !.fleet/copado-ai.env.example
 sample/

@@ -34,10 +34,10 @@ Third-party AI (Claude Code, Codex, Cursor, Copilot) is optional, for fallback a
 | 3 Agentia everywhere | Copado stories, 5 Copado AI agents, dependency analyzer, delivery loop, conflicts, RCA, doctor | ✅ tested against a CLI **stub**; not yet run against a real Copado org |
 | 4 Web UI | Local page: verdict, strip board, findings, before/after, blast-radius graph, risk, commands, approve | ✅ tested |
 | 3b Copado AI MCP | AI Context Hub MCP client: stories, promote → deploy after approval; `copado-ai` server for Claude Code with write tools denied | ✅ tested against an MCP **stub**; argument names read from Copado's schemas at runtime |
-| 5 Agent surfaces | MCP server (no approve tool), Agent Skill, AGENTS.md rules, Agentia plugin | MCP + skill ✅ tested; plugin written, **not built yet** (needs Copado's plugin SDK) |
+| 5 Agent surfaces | MCP server (no approve tool), Agent Skill, AGENTS.md rules, Agentia plugin | MCP + skill ✅ tested; plugin **compiles** against Copado's public plugin SDK, not yet run inside the Agentia CLI |
 | 6 Docs | This README, reference docs, sample repos | ✅ |
 
-`npm test`: 55 tests, no runtime dependencies.
+`npm test`: 62 tests, no runtime dependencies.
 
 ## Hackathon fit
 
@@ -53,9 +53,22 @@ The official judging criteria weren't public when this was written. These are th
 
 **Next steps after the hackathon:** an MCP-based connection from the fleet to Agentia (once Copado publishes the tool names), more metadata types, and data-volume checks.
 
+## Get the code
+
+You need **Node.js 22.18 or newer** and **git**. Nothing else is required to simulate; the Agentia CLI and Copado AI are optional (see below).
+
+```bash
+git clone https://github.com/praveen-singh-20/Copado-Agentia-Fleet-Coordinator.git
+cd Copado-Agentia-Fleet-Coordinator
+npm test                       # 62 tests; no npm install needed (Node runs the TypeScript directly)
+npm link                       # optional: puts a `fleet` command on your PATH
+```
+
+Without `npm link`, use `node <path-to-clone>/bin/fleet.js` wherever this README says `fleet`. Run `npm install` only if you want `npm run typecheck`.
+
 ## Use it on your own repository (works before Agentia is set up)
 
-Run these in your Salesforce repo, on a clean working tree:
+Run these in your Salesforce repo, on a clean working tree, with the `fleet` command from [Get the code](#get-the-code):
 
 ```bash
 fleet init . --copado-ai                       # MCP config, skill, rules for Claude Code (add --no-agentia until Agentia works)
@@ -66,9 +79,12 @@ git add -A && git commit -m "Fleet sample baseline" && git push   # then merge i
 fleet scenario stories . --base <dev branch> --ids <5 Copado story IDs, in order>
 git push origin feature/US-…                   # the five story branches
 fleet run --git . --base <dev branch> --stories <the 5 IDs>   # → REVISE
+fleet ui                                       # open the printed http://127.0.0.1:4600/?token=… URL
 ```
 
 `--variant revised` creates the fixed versions of the branches (→ APPLY).
+
+`fleet init` writes `.mcp.json`, the skill, `.claude/settings.json`, the rules in `CLAUDE.md` / `AGENTS.md`, and adds `.fleet/` to your `.gitignore`. With `--copado-ai` it also creates `.fleet/copado-ai.env` (mode 600) from the placeholder template; until you replace the `<…>` values, Copado AI counts as not configured. Runs, approvals and the audit log go to `.fleet/` in the folder you run `fleet` from.
 
 **Without Agentia**, everything in the fleet works except the Copado actions:
 
@@ -80,26 +96,22 @@ Anything with no real agent shows `MOCK`. See [docs/COPADO_AI.md](docs/COPADO_AI
 
 ## Quick start (no Copado needed)
 
-You need **Node.js 22.18 or newer** and **git**.
+From the cloned folder:
 
 ```bash
-cd fleet-coordinator
-npm test                       # 55 tests
 npm run sample:repos           # creates sample/acme-org (+ -revised): main + 5 story branches
 npm run sample:git             # five stories from Git → REVISE
 npm run sample:git-revised     # fixed stories → APPLY
 node src/cli.ts ui             # prints http://127.0.0.1:4600/?token=… (open that exact URL)
 ```
 
-Then copy the run ID that `sample:git-revised` prints:
+Approval is always done by a person. Copy the run ID that `sample:git-revised` prints and run:
 
 ```bash
 node src/cli.ts approve <runId> --by "Your Name"
 node src/cli.ts execute <runId>          # dry-run: the exact Agentia commands
 node src/cli.ts audit --verify
 ```
-
-`npm link` once gives you a `fleet` command, used below.
 
 ## With Copado (your credentials)
 
@@ -116,7 +128,9 @@ fleet execute <runId> --live --deploy           # deploy to the next environment
 fleet conflicts <runId> --promotion <P-id> --apply
 ```
 
-**Branch naming.** Story branches are read as `feature/<story>`, which is Agentia's local flow. Use `--branch-pattern` for anything else.
+**Branch naming.** Story branches are read as `feature/<story>`, which is Agentia's local flow. Use `--branch-pattern` (it must contain `{story}`) for anything else. `--base` takes a branch name (`main`, `origin/main`) or a commit sha, not expressions such as `HEAD~1`.
+
+**Files.** With `fleet run <stories.json> --snapshot …` and `fleet import`, the files must be inside the folder you run `fleet` from.
 
 **Overlay file.** Things that aren't Salesforce metadata go in `fleet.overlay.json` at the repo root: integrations, report audiences, PII tags. `sample/acme-org/fleet.overlay.json` is an example.
 
@@ -132,19 +146,26 @@ fleet conflicts <runId> --promotion <P-id> --apply
 | `fleet conflicts <run> --promotion <id> [--apply]` | Forecast-guided conflict resolution |
 | `fleet import <folder> [--out f.json]` | Snapshot of a Salesforce project |
 | `fleet agents`, `fleet doctor`, `fleet audit [--verify]` | Fleet, environment, audit trail |
-| `fleet ui [--port]`, `fleet mcp` | Web UI; MCP server for Claude Code / Cursor |
+| `fleet ui [--port]` | Fleet Control web UI on 127.0.0.1; open the `?token=…` URL it prints |
+| `fleet mcp` | MCP server for Claude Code / Cursor (read-only tools, no approve) |
+| `fleet init [<repo>] [--no-agentia] [--copado-ai [--copado-region us\|eu\|au\|sg]]` | Wire a repo for Claude Code / Cursor (MCP config, skill, rules, `.gitignore`) |
+| `fleet scenario seed [<repo>]`, `fleet scenario stories [<repo>] --base <branch> --ids …` | Sample baseline metadata and five story branches in your own repo |
+| `fleet copado tools \| stories` | What the Copado AI MCP server exposes; its in-flight user stories |
+| `fleet copado headers` | Used by Claude Code's `headersHelper`; on a terminal it only shows masked values |
 
 **Global flags:**
 
 | Flag | Effect |
 |---|---|
-| `--work-dir` | Where runs are stored (default `.fleet`) |
+| `--work-dir` | Where runs are stored (default `.fleet`). Must be inside the current folder, or a Git repository's `.fleet` folder |
 | `--offline` | Never use agents that send data off this machine |
 | `--deny <ids>` | Exclude specific agents |
 | `--local-only` | Use only the built-in agents |
 | `--json` | Machine-readable output |
 
 ## Coding agents (Claude Code, Cursor)
+
+`fleet init` (see [Use it on your own repository](#use-it-on-your-own-repository-works-before-agentia-is-set-up)) does all of this for Claude Code. To do it by hand, or for Cursor:
 
 1. Merge `skills/mcp.example.json` into `.mcp.json` (Claude Code) or `.cursor/mcp.json`. That gives the agent both Agentia's tools and the fleet's.
 2. Copy `skills/fleet-coordinator/` into `.claude/skills/` or `.cursor/skills/`.
@@ -154,7 +175,7 @@ The MCP server has **no approve, live-execute, deploy or conflict-resolve tool**
 
 ## Agentia plugin
 
-`agentia-plugin/` adds `agentia fleet check`, which simulates the active story with all in-flight stories. See its README. It's written to Copado's documented SDK but hasn't been compiled yet; build it once you have the SDK.
+`agentia-plugin/` adds `agentia fleet check`, which simulates the active story with all in-flight stories. See its README. It compiles against Copado's public plugin SDK (`npm ci && npm run build` in `agentia-plugin/`) but hasn't been run inside the Agentia CLI yet.
 
 ## Security
 
@@ -169,8 +190,10 @@ See [SECURITY.md](SECURITY.md) for the security scan findings and how each was f
 ## Project structure
 
 ```
+bin/fleet.js                      `fleet` launcher (npm link)
 src/
   cli.ts  app.ts                  CLI; shared entry points for CLI, MCP and UI
+  security.ts                     path, id, branch, log and secret helpers
   core/                           contracts (types.ts), fleet wiring (fleet.ts)
   registry/registry.ts            capability routing, retries, fallback, second opinions
   coordinator/                    workflow, approval, execution, conflicts, planner, pool
@@ -179,11 +202,13 @@ src/
   agentia/client.ts               every Agentia CLI command in one place
   ai/contracts.ts                 JSON contracts for the 5 AI capabilities
   adapters/                       local agents; Agentia, third-party AI, mock adapters
+  copado/mcpClient.ts             Copado AI (AI Context Hub) MCP client
   mcp/ ui/ report/ audit/
+.fleet/copado-ai.env.example      placeholder credentials template (the real file is git-ignored)
 scripts/make-sample-repo.ts       sample Salesforce repo with 5 story branches
 agentia-plugin/                   oclif plugin for the Agentia CLI
 skills/                           Agent Skill, AGENTS.md section, MCP config
-fixtures/  test/  docs/
+fixtures/  test/  docs/  SECURITY.md
 ```
 
 ## Common errors
@@ -198,3 +223,9 @@ fixtures/  test/  docs/
 | `The plan changed after approval` | Run again, approve again |
 | Execution shows `MOCK` | Agentia CLI not found. Nothing was sent to Copado |
 | `npm run typecheck` fails | `npm install` once (TypeScript is only needed for type checking) |
+| `fleet: command not found` | Run `npm link` in the cloned folder, or use `node <clone>/bin/fleet.js` |
+| `Invalid branch name` / `Invalid story id` | Use a plain branch name or commit sha for `--base`; story ids are letters, digits, `.`, `_`, `-` |
+| `Path … is outside …` | Run `fleet` from the folder that contains the stories and snapshot files, or copy them there |
+| `--work-dir … must be inside …` | Use a folder under the current one, or the `.fleet` folder of a Git repository |
+| `Copado AI MCP not configured` | Replace the `<…>` placeholders in `.fleet/copado-ai.env` (or set `COPADO_AI_PAT` / `COPADO_AI_ORG_ID`) |
+| Fleet Control shows `Not authorised` (401) | Open the exact `?token=…` URL that `fleet ui` printed; the token changes on each start unless `FLEET_UI_TOKEN` is set |

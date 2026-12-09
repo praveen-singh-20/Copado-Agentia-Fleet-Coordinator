@@ -8,7 +8,7 @@ cd ../ && npm link
 
 # 2. build and link the plugin
 cd agentia-plugin
-npm install
+npm ci                     # uses the committed lockfile
 npm run build
 agentia plugins link .
 
@@ -17,11 +17,11 @@ agentia cicd work set US-0000104
 agentia fleet check --base origin/main          # add --ai to ask the Copado AI agents
 ```
 
-## Status: written against the documented SDK, not yet built
+## Status: compiles, not yet run inside the Agentia CLI
 
-The build environment used to write this plugin could not install `@copado/agentia-plugin-sdk`. The code uses only what Copado's docs show (`AgentiaCommand`, `getAgentiaHost`, `host.work.getWorkItem()`, `host.format.table()`, `this.display()`), but it has not been compiled against the real SDK.
+`npm ci && npm run build` compiles the plugin against `@copado/agentia-plugin-sdk` from npm (version pinned in `package-lock.json`). It uses only what Copado's docs show (`AgentiaCommand`, `getAgentiaHost`, `host.work.getWorkItem()`, `host.format.table()`, `this.display()`). It has not yet been linked into and run from the Agentia CLI.
 
-Two assumptions to check on first build:
+Two assumptions to check on first run:
 
 1. **Starting another program.** The `agentia.permissions.commands: ["fleet"]` entry assumes plugins declare the programs they run. If the CLI rejects this, run `fleet run --git . --stories <story> --from-copado` directly. Nothing else changes.
 2. **Story field name.** The plugin reads `name` (or `Name`) from `getWorkItem()`. Adjust it if the SDK returns another field.

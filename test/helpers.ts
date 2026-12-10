@@ -22,7 +22,8 @@ export const STUB = path.join(root, 'test', 'stubs', 'agentia.mjs');
 export const STORIES = ['US-0000101', 'US-0000102', 'US-0000103', 'US-0000104', 'US-0000105'];
 
 export function sampleRepo(variant: 'original' | 'revised' = 'original') {
-  return makeSampleRepo(path.join(tmp(), 'repo'), variant);
+  const root = tmp();
+  return makeSampleRepo(path.join(root, 'repo'), variant, { root });
 }
 
 /** Configure the stub for this process (children inherit env) and return a client + log reader. */

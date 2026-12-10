@@ -3,4 +3,5 @@ dist/
 .fleet/*
 !.fleet/copado-ai.env.example
 sample/
+demo/
 *.log

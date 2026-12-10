@@ -6,13 +6,13 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import path from 'node:path';
 import { git, revParse } from '../importer/git.ts';
 import { BASELINE, stories, type Files } from './files.ts';
-import { checkRefFormat, validRef, validStoryId } from '../security.ts';
+import { checkRefFormat, safeResolve, validRef, validStoryId } from '../security.ts';
 
 function write(repo: string, files: Files): { written: string[]; removed: string[] } {
   const written: string[] = [];
   const removed: string[] = [];
   for (const [rel, content] of Object.entries(files)) {
-    const p = path.join(repo, rel);
+    const p = safeResolve(repo, rel);
     if (content === null) {
       if (existsSync(p)) {
         rmSync(p);

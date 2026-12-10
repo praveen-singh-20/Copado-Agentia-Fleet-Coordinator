@@ -99,7 +99,7 @@ Anything with no real agent shows `MOCK`. See [docs/COPADO_AI.md](docs/COPADO_AI
 From the cloned folder:
 
 ```bash
-npm run sample:repos           # creates sample/acme-org (+ -revised): main + 5 story branches
+npm run sample:repos           # creates demo/acme-org (+ -revised): main + 5 story branches
 npm run sample:git             # five stories from Git → REVISE
 npm run sample:git-revised     # fixed stories → APPLY
 node src/cli.ts ui             # prints http://127.0.0.1:4600/?token=… (open that exact URL)
@@ -132,7 +132,7 @@ fleet conflicts <runId> --promotion <P-id> --apply
 
 **Files.** With `fleet run <stories.json> --snapshot …` and `fleet import`, the files must be inside the folder you run `fleet` from.
 
-**Overlay file.** Things that aren't Salesforce metadata go in `fleet.overlay.json` at the repo root: integrations, report audiences, PII tags. `sample/acme-org/fleet.overlay.json` is an example.
+**Overlay file.** Things that aren't Salesforce metadata go in `fleet.overlay.json` at the repo root: integrations, report audiences, PII tags. `demo/acme-org/fleet.overlay.json` (after `npm run sample:repos`) is an example.
 
 ## Commands
 

@@ -7,9 +7,13 @@
 //   escapeHtml        & < > " ' for HTML output
 //   mask / redact     never show a secret in full (CWE-522)
 //   MAX_STORIES       most stories one run may simulate together (CWE-770)
+//   guardedTarget /   delete a folder only when it is strictly inside an allowed root,
+//   removeDir         is not /, the home folder or the repo, and carries our marker (CWE-22)
 
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { run } from './adapters/exec.ts';
 
 /**
@@ -146,4 +150,70 @@ export function safeWorkDir(cwd: string, workDir: string): string {
   const abs = path.resolve(cwd, workDir);
   if (path.basename(abs) === '.fleet' && existsSync(path.join(path.dirname(abs), '.git'))) return abs;
   throw new Error(`--work-dir ${logSafe(workDir)} must be inside ${logSafe(cwd)} or be the .fleet folder of a Git repository`);
+}
+
+// ---------- Guarded deletes (CWE-22) ----------
+
+/** This repository's root folder (src/..). Never deleted, never a delete target's child. */
+export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+/** Marker file the sample-repo script writes into every folder it creates. */
+export const SAMPLE_MARKER = '.fleet-sample';
+
+/** Real path of `p`, following symlinks in the part that exists (so /var and /private/var agree). */
+function realish(p: string): string {
+  const abs = path.resolve(p);
+  let head = abs;
+  const tail: string[] = [];
+  while (!existsSync(head)) {
+    const up = path.dirname(head);
+    if (up === head) break;
+    tail.unshift(path.basename(head));
+    head = up;
+  }
+  return path.join(realpathSync(head), ...tail);
+}
+
+/** True when `a` is `b` or contains it. */
+const covers = (a: string, b: string) => a === b || !path.relative(a, b).startsWith('..') && !path.isAbsolute(path.relative(a, b));
+
+/**
+ * Resolve `target` and allow it only when it is strictly inside `root` (not `root` itself).
+ * Refuses the filesystem root, the home folder, this repository and any folder containing them.
+ */
+export function guardedTarget(root: string, target: string): string {
+  if (typeof target !== 'string' || !target.trim() || target.includes('\0')) throw new Error('A target folder is required');
+  const base = realish(root);
+  const dir = realish(path.resolve(target));
+  for (const vital of [path.parse(dir).root, realish(homedir()), realish(REPO_ROOT)]) {
+    if (covers(dir, vital)) throw new Error(`Refusing to use ${logSafe(target)}: it is or contains ${logSafe(vital)}`);
+  }
+  const rel = path.relative(base, dir);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new Error(`Refusing to use ${logSafe(target)}: the folder must be inside ${logSafe(base)}`);
+  }
+  return dir;
+}
+
+/**
+ * Delete a folder the fleet created, and nothing else:
+ *   - it must be strictly inside `root` (see guardedTarget) and not a symlink;
+ *   - with `marker`, the folder must contain that marker file;
+ *   - with `prefix`, the folder's name must start with it (temp folders from mkdtemp).
+ * A missing folder is a no-op.
+ */
+export function removeDir(dir: string, guard: { root: string; marker?: string; prefix?: string }): void {
+  if (!guard.marker && !guard.prefix) throw new Error('removeDir needs a marker or a prefix');
+  let st;
+  try {
+    st = lstatSync(dir);
+  } catch {
+    return;
+  }
+  const abs = guardedTarget(guard.root, dir);
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`Refusing to delete ${logSafe(dir)}: not a plain folder`);
+  if (guard.prefix && !path.basename(abs).startsWith(guard.prefix)) throw new Error(`Refusing to delete ${logSafe(dir)}: not a ${guard.prefix}* folder`);
+  if (guard.marker && !existsSync(path.join(abs, guard.marker))) {
+    throw new Error(`Refusing to delete ${logSafe(dir)}: it has no ${guard.marker} marker, so this tool did not create it. Remove it yourself or pick another folder.`);
+  }
+  rmSync(abs, { recursive: true, force: true });
 }

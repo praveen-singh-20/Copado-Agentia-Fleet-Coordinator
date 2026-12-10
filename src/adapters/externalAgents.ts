@@ -10,13 +10,14 @@
 // They rank below Copado AI and are used as fallback or as a second opinion.
 // Each uses that product's own documented non-interactive command; see docs/INTEGRATIONS.md.
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { AgentAdapter, AgentDescriptor, AgentResult, Capability, ComponentId, ExecutionContext } from '../core/types.ts';
 import { AgentiaClient, AgentiaError, findObjects, get } from '../agentia/client.ts';
 import { AI_CAPABILITIES, COPADO_AGENT_FOR, buildPrompt, isAiCapability, parseAnswer, type AiCapability } from '../ai/contracts.ts';
 import { binaryAvailable, parseAllJson, run } from './exec.ts';
+import { removeDir } from '../security.ts';
 
 const agentiaDescriptor = (d: Omit<AgentDescriptor, 'provider' | 'mechanism'>): AgentDescriptor => ({ provider: 'Copado Agentia', mechanism: 'cli', ...d });
 
@@ -230,7 +231,7 @@ export class AgentiaDependencyAdapter implements AgentAdapter {
       return { ok: false, evidence: 'none', error: (e as Error).message };
     } finally {
       await run('git', ['-C', repo, 'worktree', 'remove', '--force', dir]);
-      rmSync(path.dirname(dir), { recursive: true, force: true });
+      removeDir(path.dirname(dir), { root: tmpdir(), prefix: 'fleet-wt-' });
     }
   }
 }

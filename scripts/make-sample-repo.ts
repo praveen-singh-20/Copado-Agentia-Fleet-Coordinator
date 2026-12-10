@@ -2,13 +2,21 @@
 //   main                      the org as it is today
 //   feature/US-0000101..105   five in-flight Copado stories (the "Customer Tier" rollout)
 //
-// Usage: node scripts/make-sample-repo.ts <target-folder> [--variant original|revised]
+// Usage: node scripts/make-sample-repo.ts demo/<name> [--variant original|revised]
 // Nothing here talks to Salesforce or Copado.
+//
+// Safety (CWE-22): the target must be strictly inside <repo>/demo/. The script writes a
+// .fleet-sample marker into every folder it creates and only ever deletes a folder that
+// has that marker, so it can't remove /, your home folder, the repo or anything you made.
 
-import { mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { REPO_ROOT, SAMPLE_MARKER, guardedTarget, removeDir, safeResolve } from '../src/security.ts';
+
+/** The only folder sample repos may be created in (and deleted from). */
+export const DEMO_ROOT = path.join(REPO_ROOT, 'demo');
 
 const XML = '<?xml version="1.0" encoding="UTF-8"?>\n';
 const NS = 'xmlns="http://soap.sforce.com/2006/04/metadata"';
@@ -189,14 +197,20 @@ function stories(variant: 'original' | 'revised'): Record<string, { title: strin
   };
 }
 
-export function makeSampleRepo(target: string, variant: 'original' | 'revised' = 'original'): string {
-  const dir = path.resolve(target);
-  if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+/**
+ * Create (or re-create) a sample repo at `target`, which must be strictly inside `opts.root`
+ * (default <repo>/demo). An existing folder is replaced only if it has the .fleet-sample marker.
+ */
+export function makeSampleRepo(target: string, variant: 'original' | 'revised' = 'original', opts: { root?: string } = {}): string {
+  const root = opts.root ?? DEMO_ROOT;
+  const dir = guardedTarget(root, target);
+  removeDir(dir, { root, marker: SAMPLE_MARKER });
   mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, SAMPLE_MARKER), 'Created by scripts/make-sample-repo.ts. Safe to delete.\n', { flag: 'wx' });
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Fleet Sample', '-c', 'user.email=sample@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, stdio: 'pipe' }).toString();
   const write = (files: Edit) => {
     for (const [rel, content] of Object.entries(files)) {
-      const p = path.join(dir, rel);
+      const p = safeResolve(dir, rel);
       if (content === null) rmSync(p, { force: true });
       else {
         mkdirSync(path.dirname(p), { recursive: true });
@@ -205,6 +219,7 @@ export function makeSampleRepo(target: string, variant: 'original' | 'revised' =
     }
   };
   git('init', '-q', '-b', 'main');
+  appendFileSync(path.join(dir, '.git', 'info', 'exclude'), `/${SAMPLE_MARKER}\n`);
   write(baseFiles);
   git('add', '-A');
   git('commit', '-q', '-m', 'Org baseline');
@@ -221,10 +236,16 @@ export function makeSampleRepo(target: string, variant: 'original' | 'revised' =
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const target = process.argv[2];
   if (!target) {
-    console.error('Usage: node scripts/make-sample-repo.ts <target-folder> [--variant original|revised]');
+    console.error('Usage: node scripts/make-sample-repo.ts demo/<name> [--variant original|revised]');
     process.exit(1);
   }
   const variant = process.argv.includes('--variant') && process.argv[process.argv.indexOf('--variant') + 1] === 'revised' ? 'revised' : 'original';
-  const dir = makeSampleRepo(target, variant);
+  let dir: string;
+  try {
+    dir = makeSampleRepo(target, variant);
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(1);
+  }
   console.log(`Sample repo (${variant}) created at ${dir}\nBranches: main, feature/US-0000101 … feature/US-0000105`);
 }

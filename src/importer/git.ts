@@ -1,8 +1,9 @@
 // Read a project as it exists at any Git ref, without touching the working tree.
 // Uses `git archive` + `tar`, so the developer's checkout is never modified.
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { removeDir } from '../security.ts';
 import path from 'node:path';
 import { run } from '../adapters/exec.ts';
 import { importSfdx, OVERLAY_FILE, type ImportResult } from './sfdx.ts';
@@ -61,6 +62,6 @@ export async function importAtRef(repo: string, sha: string, label: string): Pro
     cache.set(`${path.resolve(repo)}@${sha}`, result);
     return structuredClone(result);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeDir(dir, { root: tmpdir(), prefix: 'fleet-ref-' });
   }
 }

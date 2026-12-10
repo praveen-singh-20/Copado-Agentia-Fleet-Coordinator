@@ -37,7 +37,7 @@ Third-party AI (Claude Code, Codex, Cursor, Copilot) is optional, for fallback a
 | 5 Agent surfaces | MCP server (no approve tool), Agent Skill, AGENTS.md rules, Agentia plugin | MCP + skill ✅ tested; plugin **compiles** against Copado's public plugin SDK, not yet run inside the Agentia CLI |
 | 6 Docs | This README, reference docs, sample repos | ✅ |
 
-`npm test`: 62 tests, no runtime dependencies.
+`npm test`: 69 tests, no runtime dependencies.
 
 ## Hackathon fit
 
@@ -60,7 +60,7 @@ You need **Node.js 22.18 or newer** and **git**. Nothing else is required to sim
 ```bash
 git clone https://github.com/praveen-singh-20/Copado-Agentia-Fleet-Coordinator.git
 cd Copado-Agentia-Fleet-Coordinator
-npm test                       # 62 tests; no npm install needed (Node runs the TypeScript directly)
+npm test                       # 69 tests; no npm install needed (Node runs the TypeScript directly)
 npm link                       # optional: puts a `fleet` command on your PATH
 ```
 
@@ -183,6 +183,8 @@ The MCP server has **no approve, live-execute, deploy or conflict-resolve tool**
 - **Fleet Control needs a token.** `fleet ui` prints `http://127.0.0.1:4600/?token=…`. Open that exact URL: the page keeps the token in memory, removes it from the address bar and sends it as `X-Fleet-Token` on every API call. Set `FLEET_UI_TOKEN` for a fixed token; otherwise each start creates a new random one.
 - **Local only.** The UI listens on 127.0.0.1 only and rejects any `Host` other than `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding). Request bodies are capped at 1 MB.
 - **Checked input.** Story ids, run ids and branch names are allow-listed (and checked with `git check-ref-format`); story, snapshot and run files must stay inside the working folder; git runs without a shell; story titles and commit subjects are stripped of control characters before they reach logs and reports.
+- **Bounded work.** One run simulates at most 200 stories (`MAX_STORIES`); larger lists are refused up front with a message to split them. Agents are retried at most 3 times, and agents that write or deploy are never retried.
+- **Safe sample folders.** `scripts/make-sample-repo.ts` only creates folders inside `demo/` and only deletes a folder it made itself (it carries a `.fleet-sample` marker).
 - **Approval is human-only.** No MCP tool or agent can approve, deploy or resolve conflicts. A person runs `fleet approve`, and live delivery goes through `fleet execute <runId> --live`.
 
 See [SECURITY.md](SECURITY.md) for the security scan findings and how each was fixed.

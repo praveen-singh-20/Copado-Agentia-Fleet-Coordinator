@@ -20,6 +20,8 @@ Third-party AI (Claude Code, Codex, Cursor, Copilot) is optional, for fallback a
 
 | Doc | What's in it |
 |---|---|
+| [SETUP_GUIDE.md](SETUP_GUIDE.md) | Step-by-step setup: clone, sample check, your Salesforce repo, Copado AI key and org id or Agentia CLI, Fleet Control |
+| [USER_GUIDE.md](USER_GUIDE.md) | End-to-end use: simulate, read results in Fleet Control, fix, approve, validate and deploy through Copado |
 | [docs/AGENTIA.md](docs/AGENTIA.md) | Every Agentia command the fleet uses, at which stage, and why |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, design decisions, simulation rules |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Each agent/tool, how it is invoked, sources |

@@ -6,7 +6,8 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlink
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { TaskInput } from '../src/core/types.ts';
+import type { AgentAdapter, AgentDescriptor, AgentResult, ExecutionContext, TaskInput } from '../src/core/types.ts';
+import { AgentRegistry, MAX_RETRIES, clampRetries } from '../src/registry/registry.ts';
 import { schedule } from '../src/coordinator/planner.ts';
 import { createFleet } from '../src/core/fleet.ts';
 import { startRun } from '../src/app.ts';
@@ -113,4 +114,46 @@ test('removeDir: temp folders need the fleet prefix and must be inside the temp 
   removeDir(ours, { root: tmpdir(), prefix: 'fleet-ref-' });
   assert.equal(existsSync(ours), false);
   assert.throws(() => removeDir(ours, { root: tmpdir() }), /marker or a prefix/);
+});
+
+// ---------- CWE-770: bounded retries in AgentRegistry.invoke ----------
+
+function agent(id: string, opts: { fails?: boolean; write?: boolean; preference?: number } = {}): AgentAdapter & { calls: number } {
+  const a = {
+    descriptor: {
+      id, name: id, provider: 'test', capabilities: ['architecture.review'], mechanism: 'in-process', inputSchema: 'any', outputSchema: 'any',
+      permissions: { write: !!opts.write, deploy: false, network: false }, costTier: 'low', latencyTier: 'low', preference: opts.preference ?? 1,
+    } as AgentDescriptor,
+    calls: 0,
+    async isAvailable() {
+      return { ok: true };
+    },
+    async execute(): Promise<AgentResult> {
+      a.calls++;
+      return opts.fails ? { ok: false, evidence: 'none', error: 'boom' } : { ok: true, output: id, evidence: 'ai-opinion' };
+    },
+  };
+  return a;
+}
+const ctx: ExecutionContext = { runId: 't', dryRun: true, log: () => {} };
+
+test('invoke() clamps retries to an integer from 0 to MAX_RETRIES (3)', async () => {
+  assert.equal(MAX_RETRIES, 3);
+  for (const [given, attempts] of [[1e9, 4], [Infinity, 4], [3, 4], [2.7, 3], [1, 2], [0, 1], [-5, 1], [-Infinity, 1], [Number.NaN, 1], ['9' as unknown as number, 1]] as const) {
+    const bad = agent('bad', { fails: true });
+    const res = await new AgentRegistry().register(bad).invoke('architecture.review', {}, ctx, {}, given);
+    assert.equal(res.result.ok, false);
+    assert.equal(bad.calls, attempts, `retries=${String(given)}`);
+  }
+  assert.deepEqual([clampRetries(undefined), clampRetries(null), clampRetries(0.5)], [0, 0, 0]);
+});
+
+test('a failed write is still never retried and never falls back, whatever retries says', async () => {
+  const writer = agent('writer', { fails: true, write: true, preference: 1 });
+  const other = agent('other', { write: true, preference: 2 });
+  const res = await new AgentRegistry().register(writer).register(other).invoke('architecture.review', {}, ctx, {}, 1e9);
+  assert.equal(res.agent, 'writer');
+  assert.equal(res.result.ok, false);
+  assert.equal(writer.calls, 1);
+  assert.equal(other.calls, 0);
 });

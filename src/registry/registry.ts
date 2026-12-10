@@ -40,6 +40,15 @@ export interface RouteDecision {
 
 const tierCost: Record<Tier, number> = { none: 0, low: 1, medium: 2, high: 3 };
 
+/** Most automatic retries per agent (CWE-770). Each agent gets at most MAX_RETRIES + 1 attempts. */
+export const MAX_RETRIES = 3;
+
+/** An integer from 0 to MAX_RETRIES. NaN, non-numbers and negative values become 0. */
+export function clampRetries(v: unknown): number {
+  if (typeof v !== 'number' || Number.isNaN(v) || v <= 0) return 0;
+  return Math.min(MAX_RETRIES, Math.floor(v));
+}
+
 export class AgentRegistry {
   private readonly adapters = new Map<string, AgentAdapter>();
   private readonly availabilityCache = new Map<string, Availability>();
@@ -149,6 +158,8 @@ export class AgentRegistry {
   /**
    * Route and execute with retries and fallback.
    * Each agent gets `retries + 1` attempts; then the next eligible candidate is tried.
+   * `retries` is clamped to 0..MAX_RETRIES. Agents that write or deploy are never retried,
+   * and a failed real write never falls back to another agent.
    */
   async invoke(
     capability: Capability,
@@ -157,6 +168,7 @@ export class AgentRegistry {
     policy: RoutePolicy = {},
     retries = 1,
   ): Promise<{ agent?: string; result: AgentResult; route: RouteDecision }> {
+    const maxRetries = clampRetries(retries);
     const route = await this.route(capability, policy, ctx);
     const eligible = route.candidates.filter((c) => !c.excludedBecause);
     if (!eligible.length) {
@@ -172,7 +184,7 @@ export class AgentRegistry {
       // A mock never stands in for a real agent that ran and failed: that would hide the failure.
       if (adapter.descriptor.mock && realFailed) continue;
       // Agents that change things are never retried automatically (a retried submit could deploy twice).
-      const attempts = adapter.descriptor.permissions.write || adapter.descriptor.permissions.deploy ? 1 : retries + 1;
+      const attempts = adapter.descriptor.permissions.write || adapter.descriptor.permissions.deploy ? 1 : maxRetries + 1;
       for (let attempt = 1; attempt <= attempts; attempt++) {
         const started = Date.now();
         ctx.log('agent.invoke', { agent: cand.id, capability, attempt });

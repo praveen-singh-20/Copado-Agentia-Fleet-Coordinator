@@ -10,7 +10,7 @@ import { loadFromGit } from './sources/gitSource.ts';
 import { AgentiaClient } from './agentia/client.ts';
 import { CopadoMcpClient } from './copado/mcpClient.ts';
 import { renderMarkdown } from './report/render.ts';
-import { logSafe, safeResolve } from './security.ts';
+import { checkStoryCount, logSafe, safeResolve } from './security.ts';
 
 export interface StartRunParams {
   /** Path to a stories JSON file (with --snapshot). */
@@ -70,6 +70,7 @@ export async function startRun(fleet: FleetCoordinator, p: StartRunParams, agent
     const snapshotPath = safeResolve(root, String(p.snapshot));
     const batch = readJson<TaskBatch>(storiesFile);
     if (!Array.isArray(batch.tasks)) throw new Error(`${logSafe(p.stories)} must contain a "tasks" array`);
+    checkStoryCount(batch.tasks.length, logSafe(path.basename(storiesFile), 120));
     const tasks = batch.tasks.map((t) => ({ ...t, ...(t.title !== undefined ? { title: logSafe(t.title, 300) } : {}) }));
     run = await fleet.run({ name: logSafe(batch.name ?? path.basename(storiesFile), 300), tasks }, loadSnapshot(snapshotPath), { ai: p.ai, secondOpinion: p.secondOpinion, source: { kind: 'file' } });
   }

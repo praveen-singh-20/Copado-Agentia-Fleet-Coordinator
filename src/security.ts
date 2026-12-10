@@ -6,6 +6,7 @@
 //   logSafe           strip CR/LF and control characters and cap length (CWE-117)
 //   escapeHtml        & < > " ' for HTML output
 //   mask / redact     never show a secret in full (CWE-522)
+//   MAX_STORIES       most stories one run may simulate together (CWE-770)
 
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -35,6 +36,19 @@ export function isInside(root: string, p: string): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Most stories one run may simulate together. The planner compares every pair of stories
+ * (O(n²)), so the list is capped wherever stories come in and again in the planner itself.
+ */
+export const MAX_STORIES = 200;
+
+/** Throw a clear error when a story list is longer than MAX_STORIES. */
+export function checkStoryCount(n: number, where = 'this run'): void {
+  if (!Number.isFinite(n) || n > MAX_STORIES) {
+    throw new Error(`Too many stories in ${where}: ${n}. The fleet simulates at most ${MAX_STORIES} stories together; split them into smaller batches (for example by release or team).`);
   }
 }
 

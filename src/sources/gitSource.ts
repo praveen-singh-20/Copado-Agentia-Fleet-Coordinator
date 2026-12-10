@@ -11,7 +11,7 @@ import { firstRef, git, importAtRef, mergeBase } from '../importer/git.ts';
 import { pool } from '../coordinator/pool.ts';
 import type { CopadoMcpClient } from '../copado/mcpClient.ts';
 import { listStoriesViaCopadoAi } from '../adapters/copadoAi.ts';
-import { checkRefFormat, logSafe, validRef, validStoryId } from '../security.ts';
+import { checkRefFormat, checkStoryCount, logSafe, validRef, validStoryId } from '../security.ts';
 
 export interface GitSourceOptions {
   repo: string;
@@ -52,12 +52,14 @@ export async function loadFromGit(opts: GitSourceOptions): Promise<GitSourceResu
   if (!base) throw new Error(`Base ref "${opts.base}" not found in ${opts.repo}`);
 
   let names = [...(opts.stories ?? [])];
+  checkStoryCount(names.length, '--stories');
   const titles = new Map<string, string>();
   if (opts.fromCopado) {
     const client = opts.client ?? new AgentiaClient();
     const listed = extractStoryNames(await client.workList({ assignedToMe: opts.assignedToMe }));
     notes.push({ story: '*', level: 'info', message: `Copado returned ${listed.length} in-flight stor${listed.length === 1 ? 'y' : 'ies'} (agentia cicd work list)` });
     names = [...new Set([...names, ...listed])];
+    checkStoryCount(names.length, 'the stories listed by Copado (agentia cicd work list)');
     await pool(names, 4, async (s) => {
       try {
         const t = findField(await client.workGet(s), ['title', 'userStoryTitle', 'copado__User_Story_Title__c', 'subject']);
@@ -70,11 +72,13 @@ export async function loadFromGit(opts: GitSourceOptions): Promise<GitSourceResu
   if (opts.fromCopadoAi) {
     if (!opts.copadoAi) throw new Error('--from-copado-ai needs a Copado AI MCP client');
     const listed = await listStoriesViaCopadoAi(opts.copadoAi);
+    checkStoryCount(new Set([...names, ...listed.map((s) => s.name)]).size, 'the stories listed by Copado AI (copado_cicd_list_user_stories)');
     notes.push({ story: '*', level: 'info', message: `Copado AI returned ${listed.length} user stor${listed.length === 1 ? 'y' : 'ies'} (copado_cicd_list_user_stories); stories without a local branch are skipped` });
     for (const s of listed) if (s.title && !titles.has(s.name)) titles.set(s.name, logSafe(s.title, 300));
     names = [...new Set([...names, ...listed.map((s) => s.name)])];
   }
   if (!names.length) throw new Error('No stories: pass --stories US-1,US-2, --from-copado or --from-copado-ai');
+  checkStoryCount(names.length);
   names = names.map((n) => validStoryId(String(n).trim()));
 
   const baseImport = await importAtRef(opts.repo, base.sha, opts.base);

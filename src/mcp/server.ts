@@ -11,7 +11,7 @@ import type { FleetCoordinator } from '../coordinator/coordinator.ts';
 import type { AgentiaClient } from '../agentia/client.ts';
 import { startRun, summarize } from '../app.ts';
 import { compareRuns, renderCompare, renderMarkdown } from '../report/render.ts';
-import { logSafe, validRef, validRunId, validStoryId } from '../security.ts';
+import { checkStoryCount, logSafe, validRef, validRunId, validStoryId } from '../security.ts';
 
 interface Tool {
   name: string;
@@ -35,7 +35,8 @@ const repoPath = (v: unknown): string => {
 };
 const storyList = (v: unknown): string[] | undefined => {
   if (v === undefined) return undefined;
-  if (!Array.isArray(v) || v.length > 200) throw new Error('"stories" must be an array of story names');
+  if (!Array.isArray(v)) throw new Error('"stories" must be an array of story names');
+  checkStoryCount(v.length, '"stories"');
   return v.map((s) => validStoryId(String(s).trim()));
 };
 

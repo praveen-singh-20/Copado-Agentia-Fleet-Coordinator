@@ -32,7 +32,7 @@ import type { EnrichOutput, RcaOutput, ReviewConcern, ReviewInput, TestSuggestio
 import { describeOp } from '../importer/diff.ts';
 import { assessRisk } from '../risk/riskEngine.ts';
 import type { SourceNote } from '../sources/gitSource.ts';
-import { logSafe, safeResolve, validRecordId, validRunId } from '../security.ts';
+import { checkStoryCount, logSafe, safeResolve, validRecordId, validRunId } from '../security.ts';
 import { pool } from './pool.ts';
 
 export { pool };
@@ -179,6 +179,8 @@ export class FleetCoordinator {
   }
 
   async run(batch: TaskBatch, snapshot: MetadataSnapshot, runOpts: RunOptions = {}): Promise<RunRecord> {
+    if (!Array.isArray(batch?.tasks)) throw new Error('A batch needs a "tasks" array');
+    checkStoryCount(batch.tasks.length, 'this batch');
     const now = this.opts.clock();
     const runId = `run-${now.toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${randomBytes(2).toString('hex')}`;
     const ctx = this.ctx(runId);

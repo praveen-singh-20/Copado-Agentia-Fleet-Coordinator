@@ -5,6 +5,7 @@
 
 import type { ComponentId, Schedule, TaskInput } from '../core/types.ts';
 import { readKeys, writeKeys } from '../graph/metadataGraph.ts';
+import { checkStoryCount } from '../security.ts';
 
 interface TaskFootprint {
   id: string;
@@ -45,6 +46,9 @@ export function footprint(task: TaskInput, order: number): TaskFootprint {
 }
 
 export function schedule(tasks: TaskInput[]): Schedule {
+  // The pair loops below are O(n²): refuse oversized input before doing any work (CWE-770).
+  if (!Array.isArray(tasks)) throw new Error('schedule() needs an array of tasks');
+  checkStoryCount(tasks.length, 'the schedule');
   const fps = tasks.map((t, i) => footprint(t, i));
   const edges: Schedule['edges'] = [];
   const collisions: Schedule['collisions'] = [];

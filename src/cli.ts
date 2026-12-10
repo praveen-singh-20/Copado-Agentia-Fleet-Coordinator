@@ -12,7 +12,7 @@ import { initRepo } from './init.ts';
 import { createStoryBranches, seedScenario } from './scenario/scenario.ts';
 import { binaryAvailable } from './adapters/exec.ts';
 import { COPADO_AI_REGIONS, CopadoMcpClient, ENV_FILE, copadoHeaders, copadoHeadersSummary, loadCopadoAiConfig } from './copado/mcpClient.ts';
-import { logSafe, redact, safeResolve, safeWorkDir, validRecordId, validRunId } from './security.ts';
+import { checkStoryCount, logSafe, redact, safeResolve, safeWorkDir, validRecordId, validRunId } from './security.ts';
 import { listStoriesViaCopadoAi } from './adapters/copadoAi.ts';
 import { color, compareRuns, renderCompare, renderConflicts, renderExecution, renderTerminal } from './report/render.ts';
 
@@ -213,10 +213,12 @@ async function main(argv: string[]): Promise<number> {
     }
 
     case 'run': {
+      const storyNames = list(values.stories);
+      if (storyNames) checkStoryCount(storyNames.length, '--stories');
       const run = await startRun(
         fleet,
         values.git
-          ? { git: { repo: values.git, base: values.base ?? 'origin/main', stories: list(values.stories), fromCopado: values['from-copado'], fromCopadoAi: values['from-copado-ai'], assignedToMe: values['assigned-to-me'], branchPattern: values['branch-pattern'], copadoImpact: values['copado-impact'] }, ai: values.ai || values.review, secondOpinion: values['second-opinion'] }
+          ? { git: { repo: values.git, base: values.base ?? 'origin/main', stories: storyNames, fromCopado: values['from-copado'], fromCopadoAi: values['from-copado-ai'], assignedToMe: values['assigned-to-me'], branchPattern: values['branch-pattern'], copadoImpact: values['copado-impact'] }, ai: values.ai || values.review, secondOpinion: values['second-opinion'] }
           : { stories: arg, snapshot: values.snapshot, ai: values.ai || values.review, secondOpinion: values['second-opinion'] },
         agentia,
       );

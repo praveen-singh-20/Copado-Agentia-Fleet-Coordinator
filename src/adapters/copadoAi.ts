@@ -9,6 +9,7 @@
 import type { AgentAdapter, AgentDescriptor, AgentResult, Capability, ExecutionContext } from '../core/types.ts';
 import type { DeliveryInput, DeliveryStep } from './externalAgents.ts';
 import { COPADO_AI_TOOLS, CopadoMcpClient, fillArgs, promotionRef, storyRecords } from '../copado/mcpClient.ts';
+import { MAX_STORIES } from '../security.ts';
 
 // Argument names as Copado AI's MCP server declares them (seen on a live account, Oct 2026):
 //   copado_cicd_list_user_stories   limit, search, search_field, search_value, include_details, omit_nulls
@@ -144,5 +145,5 @@ export class CopadoAiDeliveryAdapter implements AgentAdapter {
 /** In-flight stories from Copado AI (copado_cicd_list_user_stories). */
 export async function listStoriesViaCopadoAi(client: CopadoMcpClient): Promise<{ name: string; id?: string; title?: string }[]> {
   const tool = await client.tool(COPADO_AI_TOOLS.listStories);
-  return storyRecords(await client.call(tool.name, fillArgs({ ...tool, inputSchema: { ...tool.inputSchema, required: [] } }, [{ key: /^limit$/, value: 200 }, { key: /^omit_nulls$/, value: true }])));
+  return storyRecords(await client.call(tool.name, fillArgs({ ...tool, inputSchema: { ...tool.inputSchema, required: [] } }, [{ key: /^limit$/, value: MAX_STORIES }, { key: /^omit_nulls$/, value: true }])));
 }
